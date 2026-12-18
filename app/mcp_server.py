@@ -455,10 +455,17 @@ def build_tools(srv: ModuleType) -> dict[str, Tool]:
           "Start building a tilt disc (1-4 images that switch as the disc tilts) from library images, or from one "
           "tilt_set item. parallax_axis=vertical makes a disc to be viewed turned a quarter turn clockwise, lamp above, and "
           "tilted toward/away; width/move_x/move_y/rotate are as seen on the turned disc, and the images switch best at 3 and "
-          "9 o'clock, so move smaller pictures there (3 o'clock: move_x 41, move_y -41). Returns a job_id.",
+          "9 o'clock, so move smaller pictures there (3 o'clock: move_x 41, move_y -41). Or pass sections instead of "
+          "library_item_ids: up to 4 spots (12, 3, 6, 9 o'clock), each with its own 1-4 pictures, on one DVD-R disc. "
+          "12 and 6 o'clock light when the disc is tipped left/right, 3 and 9 when it is tipped toward/away. Returns a job_id.",
           _obj({
               "library_item_ids": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 4,
-                                   "description": "1-4 image item ids in tilt order, or a single tilt_set id"},
+                                   "description": "1-4 image item ids in tilt order, or a single tilt_set id (not with sections)"},
+              "sections": {"type": "array", "items": {"type": "object"}, "minItems": 1, "maxItems": 4,
+                           "description": "One tilt set per spot on the disc (DVD-R only; not with library_item_ids or parallax_axis=vertical). "
+                                          "Each: {position: '12'|'3'|'6'|'9' (or angle in degrees clockwise from 12), "
+                                          "library_item_ids: [1-4 image ids in tilt order] (or one tilt_set id), "
+                                          "width: mm (default 36), radius: mm from the centre (default 40), rotate: degrees (default 0)}"},
               "name": _NAME("tilt-disc"),
               "preset": _PRESET,
               "off_calibration": _OFF_CALIBRATION,
@@ -471,10 +478,16 @@ def build_tools(srv: ModuleType) -> dict[str, Tool]:
               "gratings": _s("Grating list for the images (default: automatic)", maxLength=60),
               **_BDR_NO_CARRIER,
               "mixtape_enabled": _MIXTAPE,
-          }, ("library_item_ids",)))
+          }))
     async def t_generate_tilt(args: dict[str, Any]) -> Any:
-        kw = {k: v for k, v in args.items() if k != "library_item_ids"}
-        ids = args["library_item_ids"]
+        kw = {k: v for k, v in args.items() if k not in ("library_item_ids", "sections")}
+        ids = args.get("library_item_ids") or []
+        if args.get("sections"):
+            if ids:
+                raise ToolError("give either library_item_ids or sections, not both")
+            kw["sections"] = json.dumps(args["sections"])
+        elif not ids:
+            raise ToolError("library_item_ids is required (or sections)")
         for i, lid in enumerate(ids, start=1):
             kw[f"library_item_id_{i}"] = lid
         if "threshold" in kw:

@@ -27,7 +27,7 @@ RAW = "https://raw.githubusercontent.com/Tymec/holoburn/main"
 # Sidebar order. Every page in docs/wiki has to be listed here.
 NAV = [
     ("Start here", ["Home", "Getting-Started", "First-Disc", "Calibration", "Burning-and-Viewing", "Troubleshooting"]),
-    ("Make a disc", ["Making-a-Disc", "3D-Hologram", "Vertical-Parallax", "Tilt", "2D-Art", "Zoetrope", "Mixtape"]),
+    ("Make a disc", ["Making-a-Disc", "3D-Hologram", "Vertical-Parallax", "Tilt", "Tilt-Sections", "2D-Art", "Zoetrope", "Mixtape"]),
     ("Prepare your files", ["Asset-Library", "3D-Models", "Gaussian-Splats", "Photos-and-Depth", "Shaders"]),
     ("Discs and drives", ["Discs", "Tested-Discs", "Supported-Drives", "Blu-ray", "Batches", "Disc-ID"]),
     ("Run HoloBurn", ["Projects", "Settings", "Security", "Backup-and-Upgrade", "Render-Worker"]),
@@ -47,6 +47,7 @@ DESCRIPTIONS = {
     "3D-Hologram": "Make a 3D hologram disc from a model, splat, photo, stereo pair or frames. What each setting does and good starting values.",
     "Vertical-Parallax": "Experimental: a disc whose picture changes when you tip it towards or away from you. How to view it, and its limits.",
     "Tilt": "Put up to four pictures on one disc and switch between them by tipping it. Settings, good pictures and common mistakes.",
+    "Tilt-Sections": "Experimental: put a separate set of up to four tilt pictures at 12, 3, 6 and 9 o'clock on one DVD-R. Which way to tip it, and its limits.",
     "2D-Art": "Draw a logo or line art across the whole data side of a DVD-R with HoloBurn, and how to prepare the image.",
     "Zoetrope": "Turn a GIF or video into a disc that plays an animation when it spins, and how to film it at the right speed.",
     "Mixtape": "Put music, videos and other files on the same disc as a hologram, so a computer can open it like a normal data disc.",

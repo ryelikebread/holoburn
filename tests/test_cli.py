@@ -242,6 +242,17 @@ def test_generate_bad_input(cli, tmp_path):
     assert code == holoburn.EXIT_USAGE
 
 
+def test_generate_tilt_sections_usage(cli, tmp_path):
+    for bad in ("12", "12=", "=a", "12=a,b,c,d,e", "7"):
+        code, _, err = cli("generate", "tilt", "--section", bad)
+        assert code in (holoburn.EXIT_USAGE, holoburn.EXIT_ERROR), bad
+    code, _, err = cli("generate", "tilt", "--section", "12=a", "--library", "b")
+    assert code == holoburn.EXIT_USAGE and "replaces" in err
+    # A well-formed section reaches the server, which does not know the item: a 400/404, never a usage error.
+    code, _, err = cli("generate", "tilt", "--section", "12=nope1,nope2", "--section", "3=nope3")
+    assert code == holoburn.EXIT_ERROR and ("400" in err or "404" in err)
+
+
 @pytest.mark.skipif(shutil.which("holostudio3d") is None, reason="needs the native holostudio3d binary")
 def test_generate_tilt_runs_a_job(cli, tmp_path):
     img = _png(tmp_path / "t.png")

@@ -38,3 +38,5 @@ Use one small light in a dark room. Hold the disc so the light reflects straight
 
 - **Two pictures at once.** The room has more than one light, or the light is too large. Use a bare LED.
 - **A large photo with soft shading.** It turns into grey noise. Increase the contrast first.
+
+For a separate tilt set at each of 12, 3, 6 and 9 o'clock, see [Tilt sections](Tilt-Sections.md) (experimental).

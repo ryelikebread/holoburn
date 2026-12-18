@@ -33,7 +33,7 @@ import urllib.parse
 from pathlib import Path
 from typing import Any, Iterable, Iterator
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 EXIT_OK, EXIT_ERROR, EXIT_USAGE, EXIT_CONNECT, EXIT_AUTH, EXIT_JOB, EXIT_NOT_APPROVED, EXIT_NOT_READY = 0, 1, 2, 3, 4, 5, 6, 7
 CHUNK = 1024 * 1024
@@ -403,6 +403,17 @@ def cmd_generate(c: Client, args: argparse.Namespace) -> int:
             files.append((f"image{i}", Path(p)))
         for i, lid in enumerate(libs, 1):
             add(f"library_item_id_{i}", lid)
+        if args.section:
+            if images or libs:
+                raise CliError("--section replaces --image and --library", EXIT_USAGE)
+            secs = []
+            for spec in args.section:
+                pos, sep, ids = spec.partition("=")
+                ids_list = [x.strip() for x in ids.split(",") if x.strip()]
+                if not sep or not pos.strip() or not 1 <= len(ids_list) <= 4:
+                    raise CliError(f"--section wants POSITION=ID[,ID...] with 1-4 library ids, not '{spec}'", EXIT_USAGE)
+                secs.append({"position": pos.strip(), "library_item_ids": ids_list})
+            add("sections", json.dumps(secs))
     elif kind == "art2d":
         if args.image:
             files.append(("image_file", Path(args.image)))
@@ -688,6 +699,9 @@ def build_parser() -> argparse.ArgumentParser:
     sp = add(gen, "tilt", cmd_generate, "tilt disc from up to 4 images", gen_common)
     sp.add_argument("--image", action="append", help="image file; repeat up to 4 times")
     sp.add_argument("--library", action="append", help="library item id; repeat up to 4 times")
+    sp.add_argument("--section", action="append", metavar="POSITION=ID[,ID...]",
+                    help="one tilt set per spot: 12, 3, 6 or 9 = 1-4 library ids in tilt order; repeat up to 4 times "
+                         "(DVD-R; 12/6 light when tipped left/right, 3/9 toward/away). Width, radius and rotate: --set sections=JSON")
     sp = add(gen, "art2d", cmd_generate, "flat disc art from one image", gen_common)
     sp.add_argument("--image")
     sp.add_argument("--library")

@@ -41,7 +41,7 @@ The import prints the `ASSET_ID`, and `iso list` shows the `ISO_ID`.
 |---|---|
 | `holoburn library list` | Lists your assets. |
 | `holoburn library import FILE` | Adds a model or image. |
-| `holoburn generate KIND` | Builds a disc. The kinds are `hologram`, `tilt`, `art2d` and `zoetrope`. |
+| `holoburn generate KIND` | Builds a disc. The kinds are `hologram`, `tilt`, `art2d` and `zoetrope`. `tilt --section 12=ID1,ID2` (repeat it, up to 4) makes [Tilt sections](Tilt-Sections.md). |
 | `holoburn job status` | Lists the jobs, or shows one if you add its ID. |
 | `holoburn job wait JOB_ID` | Follows a job until it ends. `job cancel` stops it. |
 | `holoburn iso list` | Lists the finished ISOs. |

@@ -173,6 +173,7 @@ try:
         render_splat_thumbnail,
     )
     import parallax
+    import tilt_sections
     import mixtape_media
     import iso_cleanup
     from ai_gen import (
@@ -284,6 +285,7 @@ except ImportError:
         render_splat_thumbnail,
     )
     from app import parallax
+    from app import tilt_sections
     from app import mixtape_media
     from app import iso_cleanup
     from app.ai_gen import (
@@ -3950,6 +3952,28 @@ async def generate_hologram(
 TILT_MAX_WIDTH_MM = 240.0  # past the 120 mm disc = zoomed in (the disc edge crops the picture)
 
 
+def _paste_tilt_image(canvas: Any, path: Path, width_mm: float, move_x_mm: float, move_y_mm: float, rotate_deg: float) -> None:
+    """Paste one picture onto a 1200 px (120 mm) canvas: width, move (engine frame: move 0 is 41 mm above the
+    centre) and clockwise rotation as the tilt preview has them."""
+    from PIL import Image, ImageOps
+
+    px_per_mm = 10.0
+    size = canvas.width
+    with Image.open(path) as im:
+        im = ImageOps.exif_transpose(im).convert("RGBA")
+        box_px = max(20, int(round(max(15.0, min(TILT_MAX_WIDTH_MM, width_mm)) * px_per_mm)))
+        scale = min(box_px / im.width, box_px / im.height)
+        nw = max(1, int(round(im.width * scale)))
+        nh = max(1, int(round(im.height * scale)))
+        placed = im.resize((nw, nh), Image.Resampling.LANCZOS)
+        if abs(rotate_deg) >= 0.05:
+            # PIL turns counter-clockwise; the UI's angle is clockwise, like the canvas preview.
+            placed = placed.rotate(-rotate_deg, resample=Image.Resampling.BICUBIC, expand=True)
+        cx = int(round(size / 2 + move_x_mm * px_per_mm))
+        cy = int(round(size / 2 - (41.0 + move_y_mm) * px_per_mm))
+        canvas.paste(placed, (cx - placed.width // 2, cy - placed.height // 2), placed)
+
+
 def _place_tilt_image(
     path: Path,
     width_mm: float,
@@ -3964,24 +3988,10 @@ def _place_tilt_image(
     rotate_deg = ((float(rotate_deg) + 180.0) % 360.0) - 180.0
     if width_mm >= 115.5 and abs(move_x_mm) < 0.1 and abs(move_y_mm + 41.0) < 0.1 and abs(rotate_deg) < 0.05:
         return path
-    from PIL import Image, ImageOps
+    from PIL import Image
 
-    px_per_mm = 10.0  # 120mm -> 1200px
-    size = 1200
-    canvas = Image.new("RGB", (size, size), (0, 0, 0))
-    with Image.open(path) as im:
-        im = ImageOps.exif_transpose(im).convert("RGBA")
-        box_px = max(20, int(round(max(15.0, min(TILT_MAX_WIDTH_MM, width_mm)) * px_per_mm)))
-        scale = min(box_px / im.width, box_px / im.height)
-        nw = max(1, int(round(im.width * scale)))
-        nh = max(1, int(round(im.height * scale)))
-        placed = im.resize((nw, nh), Image.Resampling.LANCZOS)
-        if abs(rotate_deg) >= 0.05:
-            # PIL turns counter-clockwise; the UI's angle is clockwise, like the canvas preview.
-            placed = placed.rotate(-rotate_deg, resample=Image.Resampling.BICUBIC, expand=True)
-        cx = int(round(size / 2 + move_x_mm * px_per_mm))
-        cy = int(round(size / 2 - (41.0 + move_y_mm) * px_per_mm))
-        canvas.paste(placed, (cx - placed.width // 2, cy - placed.height // 2), placed)
+    canvas = Image.new("RGB", (1200, 1200), (0, 0, 0))
+    _paste_tilt_image(canvas, path, width_mm, move_x_mm, move_y_mm, rotate_deg)
     target_dir = dest_dir or path.parent
     target_dir.mkdir(parents=True, exist_ok=True)
     out_p = target_dir / f"{out_stem or path.stem}_placed.png"
@@ -4001,6 +4011,55 @@ def _tilt_reach(width_mm: float, move_x_mm: float, move_y_mm: float, rotate_deg:
     x, y = x * math.cos(t) - y * math.sin(t), x * math.sin(t) + y * math.cos(t)
     near = math.hypot(max(0.0, abs(x) - half_w), max(0.0, abs(y) - half_h))
     return near, math.hypot(abs(x) + half_w, abs(y) + half_h)
+
+
+def _section_pictures(sec: Any) -> list[Path]:
+    """The 1-4 picture files of one tilt section, in tilt order (a single Tilt Set item expands to its frames)."""
+    if sec.sample_images:
+        return [_resolve_sample(name, SAMPLE_IMAGE_EXTS) for name in sec.sample_images]
+    if len(sec.library_item_ids) == 1:
+        meta = _load_library_meta(sec.library_item_ids[0])
+        if meta.get("kind") == "tilt_set":
+            frames = [_resolve_library_subfile(sec.library_item_ids[0], rel) for rel in (meta.get("frames_relpaths") or [])[:4]]
+            if frames:
+                return frames
+    out: list[Path] = []
+    for lid in sec.library_item_ids:
+        meta, asset_p, _ = _resolve_library_asset(lid)
+        if meta.get("kind") != "image":
+            raise HTTPException(status_code=400, detail=f"Library item {lid} is not an image.")
+        out.append(asset_p)
+    return out
+
+
+def _compose_tilt_sections(sections: list[Any], dest_dir: Path) -> tuple[list[Path], list[tuple[float, float]]]:
+    """One 120 mm canvas per tilt slot: slot k holds picture k of every section, each at its own spot on the disc.
+    Returns (canvas paths, image 1 first; (nearest, farthest) reach of every picture placed)."""
+    from PIL import Image
+
+    pictures = [_section_pictures(sec) for sec in sections]
+    levels = max(len(p) for p in pictures)
+    if not 1 <= levels <= 4:
+        raise HTTPException(status_code=400, detail="Each section takes one to four pictures.")
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    reaches: list[tuple[float, float]] = []
+    paths: list[Path] = []
+    for k in range(levels):
+        canvas = Image.new("RGB", (1200, 1200), (0, 0, 0))
+        for sec, pics in zip(sections, pictures):
+            if k >= len(pics):
+                continue  # this section has fewer pictures: its spot stays dark at this tilt
+            move_x, move_y = sec.move()
+            _paste_tilt_image(canvas, pics[k], sec.width, move_x, move_y, sec.rotate)
+            try:
+                aspect: Optional[float] = parallax.viewed_aspect(pics[k])
+            except (OSError, ValueError):
+                aspect = None
+            reaches.append(_tilt_reach(sec.width, move_x, move_y, sec.rotate, aspect))
+        out = dest_dir / f"slot{k + 1}_sections.png"
+        canvas.save(out, "PNG")
+        paths.append(out)
+    return paths, reaches
 
 
 @app.post("/api/generate/tilt")
@@ -4033,10 +4092,25 @@ async def generate_tilt(
     bdr_dark_carrier: str = Form("aa"),
     bdr_band_mode: str = Form("compact"),
     parallax_axis: str = Form("horizontal"),  # horizontal | vertical
+    sections: Optional[str] = Form(default=None),  # JSON list: one tilt set per spot (see app/tilt_sections.py)
 ) -> dict[str, Any]:
     preset = _build_preset(preset, off_calibration)
     parallax_axis = _parallax_axis(parallax_axis, preset)
     thresh_val = _parse_opt_float(threshold, None)
+    section_list: Optional[list[Any]] = None
+    if sections and sections.strip():
+        try:
+            section_list = tilt_sections.parse_sections(sections)
+        except tilt_sections.SectionsError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        if parallax_axis == "vertical":
+            raise HTTPException(status_code=400, detail="Sections already use both tilt directions (12 and 6 o'clock tip left/right, 3 and 9 tip toward/away). Leave Parallax on horizontal.")
+        if is_bdr_preset(preset, PRESETS_DIR):
+            raise HTTPException(status_code=400, detail="Tilt sections are for DVD-R only until they are checked on a BD-R disc. Pick a DVD preset.")
+        if any(f and f.filename for f in (image1, image2, image3, image4)) or any(
+            (x or "").strip() for x in (sample_image1, sample_image2, sample_image3, sample_image4, library_item_id, library_item_id_1, library_item_id_2, library_item_id_3, library_item_id_4)
+        ):
+            raise HTTPException(status_code=400, detail="With sections, give the pictures inside sections, not as image1-4.")
     uploads = (image1, image2, image3, image4)
     samples = (sample_image1, sample_image2, sample_image3, sample_image4)
     slot_lib_ids = (
@@ -4069,7 +4143,7 @@ async def generate_tilt(
                 resolved_samples.append(asset_p)
             else:
                 resolved_samples.append(None)
-    if not ((image1 and image1.filename) or resolved_samples[0]):
+    if section_list is None and not ((image1 and image1.filename) or resolved_samples[0]):
         raise HTTPException(status_code=400, detail="Pick a Tilt Set or Image from Asset Library.")
 
     check_generation_limits("bdr" if is_bdr_preset(preset, PRESETS_DIR) else "dvd")
@@ -4108,6 +4182,17 @@ async def generate_tilt(
             p = _place_tilt_image(p, width, move_x, move_y, dest_dir=up_dir, out_stem=f"img{idx}", rotate_deg=rotate)
             placed_paths.append(p)
             slots.append(idx)
+    section_warnings: list[str] = []
+    if section_list is not None:
+        try:
+            placed_paths, reaches = await asyncio.to_thread(_compose_tilt_sections, section_list, up_dir)
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Could not build the section pictures: {exc}")
+        slots = list(range(1, len(placed_paths) + 1))
+        section_warnings = tilt_sections.warnings_for(section_list)
+        (out_dir / "sections-guide.txt").write_text(tilt_sections.guide_text(section_list, len(placed_paths)), encoding="utf-8")
     if parallax_axis == "vertical":
         # The placed 120 mm canvas is what the user sees on the turned disc: turn it whole.
         try:
@@ -4139,6 +4224,11 @@ async def generate_tilt(
             pass
     if any(slot_lib_ids):
         tilt_meta["library_item_ids"] = list(slot_lib_ids)
+    if section_list is not None:
+        tilt_meta["sections"] = {
+            "items": [dict(sec.to_dict(), axis=sec.axis()) for sec in section_list],
+            "warnings": section_warnings,
+        }
     reach = (min(n for n, _ in reaches), max(f for _, f in reaches))
     tilt_meta["picture"] = _picture_record(reach)
     (out_dir / "meta.json").write_text(
@@ -4168,6 +4258,7 @@ async def generate_tilt(
             "sample_image2": sample_image2 or "",
             "sample_image3": sample_image3 or "",
             "sample_image4": sample_image4 or "",
+            "sections": json.dumps([sec.to_dict() for sec in section_list]) if section_list is not None else "",
         },
         "last_output_id": out_dir.name,
         "created_at": time.time(),
@@ -4179,6 +4270,8 @@ async def generate_tilt(
         tilt_job_meta["project_id"] = project_id.strip()
     if parallax_axis == "vertical":
         tilt_job_meta["vertical_parallax"] = {"kind": "tilt"}
+    if section_list is not None:
+        tilt_job_meta["tilt_sections"] = {"count": len(section_list), "warnings": section_warnings}
     mix_spec = (
         _prepare_mixtape_splice_spec(
             out_dir, out_iso, preset, slug, form_enabled=True,
