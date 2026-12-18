@@ -44,14 +44,16 @@ Next to the ISO you get `sections-guide.txt`, with the viewing steps for this di
 
 ## Look at it
 
-Use one small light above the hub in a dark room and keep the disc flat in front of you. Tip it slowly **left and right** for the 12 and 6 spots, then **towards and away** for the 3 and 9 spots.
+Use one small light in a dark room, close to your head. Hold the disc flat so that you see the light's reflection in the hub: you are then looking straight down at it. Tip it slowly **left and right** for the 12 and 6 spots, then **towards and away** for the 3 and 9 spots.
+
+Look from above, not from in front. From in front, the 3 and 9 spots are already far from their starting angle while the disc is flat, so as you tip it towards you they can light from the last picture to the first.
 
 ## Limits
 
 - **DVD-R only.** BD-R is refused until it is checked on a real disc.
 - **Not with vertical parallax.** Sections already use both directions, so leave **Parallax** on horizontal.
 - **Keep each picture near its 12/3/6/9 line.** Towards the diagonals both tilts work, so the picture shows at two tilts. HoloBurn warns when a picture reaches further than about 30° off its line.
-- **The spots must not overlap**, and a picture too close to the hub or the rim is cut off. Both are checked.
+- **The spots must not overlap.** The check uses the square that holds each picture, so a narrow picture may be refused where it would just fit: make it a little smaller. A picture too close to the hub or the rim gives a warning.
 - **There is no tab for it yet.** Use the API, the command line or an assistant.
 - A [Mixtape](Mixtape.md) ring is kept clear of every spot.
 

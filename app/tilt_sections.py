@@ -146,12 +146,20 @@ def parse_sections(raw: Any) -> list[Section]:
         for j in range(i + 1, len(out)):
             b = out[j]
             (ax, ay), (bx, by) = _centre(a), _centre(b)
-            if math.hypot(ax - bx, ay - by) < (a.width + b.width) / 2.0:
+            reach = _half_extent(a) + _half_extent(b)
+            if abs(ax - bx) < reach and abs(ay - by) < reach:
                 raise SectionsError(
                     f"sections {i + 1} and {j + 1} overlap ({a.label()} and {b.label()}). "
                     "Make the pictures narrower, move them further out or choose different positions."
                 )
     return out
+
+
+def _half_extent(sec: Section) -> float:
+    """Half the side of the square that holds the picture's box (width x width, turned by rotate), in mm.
+    Square, so a picture of any shape fits inside: the check can refuse a narrow picture that would fit, never pass an overlap."""
+    t = math.radians(sec.rotate)
+    return sec.width / 2.0 * (abs(math.cos(t)) + abs(math.sin(t)))
 
 
 def _centre(sec: Section) -> tuple[float, float]:
@@ -182,9 +190,12 @@ def guide_text(sections: list[Section], levels: int, tilts: tuple[int, ...] = (1
     lines = [
         "TILT SECTIONS - how to look at this disc",
         "",
-        "Hold one small light above the hub, in a dark room, and keep the disc flat in front of you.",
+        "Use one small light in a dark room. Hold the disc flat, with the light close to your head, so that you see",
+        "the light's reflection in the hub: you then look straight down at the disc.",
         "Tip the disc slowly. Picture 1 of a section lights first, at about "
         f"{tilts[0]} degrees of tilt; picture {min(levels, 4)} lights last, at about {tilts[min(levels, 4) - 1]} degrees.",
+        "If you look at the disc from in front instead of from above, 3 and 9 o'clock can show their pictures in",
+        "the opposite order (last picture first) as you tip the disc toward you.",
         "",
     ]
     for axis, text in (

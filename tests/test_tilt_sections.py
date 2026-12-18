@@ -75,6 +75,21 @@ def test_overlapping_sections_are_refused():
               {"position": "3", "library_item_ids": ["a"], "width": 60, "radius": 30})
 
 
+@pytest.mark.parametrize("radius", [26, 30, 35])
+def test_square_boxes_that_meet_near_the_hub_are_refused(radius):
+    # 36 mm boxes at 12 and 3 o'clock overlap on both axes whenever they are closer than 36 mm to the centre.
+    with pytest.raises(ts.SectionsError, match="overlap"):
+        parse({"position": "12", "library_item_ids": ["a"], "radius": radius},
+              {"position": "3", "library_item_ids": ["a"], "radius": radius})
+
+
+def test_turned_pictures_need_more_room():
+    flat = [{"position": "12", "library_item_ids": ["a"], "radius": 40}, {"position": "3", "library_item_ids": ["a"], "radius": 40}]
+    parse(*flat)
+    with pytest.raises(ts.SectionsError, match="overlap"):
+        parse(*({**f, "rotate": 45} for f in flat))
+
+
 def test_warnings():
     clean = parse({"position": "12", "library_item_ids": ["a"]}, {"position": "3", "library_item_ids": ["a"]})
     assert ts.warnings_for(clean) == []
@@ -93,6 +108,7 @@ def test_guide_groups_sections_by_tilt_direction():
     text = ts.guide_text(secs, 2)
     assert "LEFT or RIGHT: 12 o'clock (2 pictures)" in text and "TOWARD you or AWAY from you: 3 o'clock (1 picture)" in text
     assert "about 15 degrees" in text and "about 23 degrees" in text
+    assert "reflection in the hub" in text and "opposite order" in text
 
 
 # ── the endpoint ──
