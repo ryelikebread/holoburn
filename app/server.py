@@ -1690,9 +1690,11 @@ async def _run_job(job: Job) -> None:
             await asyncio.to_thread(_maybe_delete_iso_after_burn, job)
             if job.status == "done" and (job.kind == "calibrate-export" or (job.kind == "calibrate-geo" and (job.meta or {}).get("preset_file"))):
                 try:
+                    pfile = (job.meta or {}).get("preset_file")
+                    if pfile and _unwrap_disexport_preset(Path(pfile)):
+                        job.emit(f"[preset] Installed '{Path(pfile).stem}' as a DVD preset (schema 4); the disexport output is kept as {Path(pfile).stem}.disexport.json in the calibration folder.")
                     b = _load_batch()
                     b["calibrated"] = True
-                    pfile = (job.meta or {}).get("preset_file")
                     if pfile:
                         b["calibrated_preset"] = Path(pfile).stem
                     if not b.get("media_id"):  # the disc in the drive, else the one the calibration burn logged
@@ -2644,8 +2646,47 @@ async def _run_tray(action: str) -> dict[str, Any]:
     return res
 
 
+def _unwrap_disexport_preset(path: Path) -> bool:
+    """disc-probe's `disexport` writes one DiscImageStudio preset object ({"preset": {...}, "fit": ..., "source": ...}),
+    which the engine does not read: it lists only schema-4 files ({"dvdPresets": [...]}). Rewrite such a file as a
+    schema-4 file holding that one DVD preset, with the file name as its id, so the preset shows up and the batch's
+    calibrated_preset (the file name) points at it. The original goes to the calibration folder as
+    <name>.disexport.json. True when the file was rewritten. Files already in schema 4, flat BD-R/CD files and
+    unreadable files are left alone."""
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    if not isinstance(doc, dict) or not isinstance(doc.get("preset"), dict):
+        return False
+    if any(k in doc for k in ("dvdPresets", "bluRayPresets", "cdPresets", "mediaType")):
+        return False
+    preset = dict(doc["preset"])
+    if str(preset.get("mediaType") or "").lower() in ("bdr", "cd") or float(preset.get("channelBitLengthNm") or 133.3) < 100:
+        return False  # not a DVD preset: leave it for the BD-R/CD rules (and their problem report)
+    preset["id"] = path.stem
+    preset["displayName"] = f"{path.stem} (measured)"
+    try:
+        CALIB_DIR.mkdir(parents=True, exist_ok=True)
+        (CALIB_DIR / f"{path.stem}.disexport.json").write_text(json.dumps(doc, indent=2), encoding="utf-8")
+        tmp = path.with_suffix(".json.part")
+        tmp.write_text(json.dumps({"schemaVersion": 4, "cdPresets": [], "dvdPresets": [preset], "bluRayPresets": []}, indent=2), encoding="utf-8")
+        tmp.replace(path)
+    except OSError:
+        return False
+    return True
+
+
+def _unwrap_disexport_presets() -> list[str]:
+    """Every preset file in the presets folder that _unwrap_disexport_preset rewrote (their names)."""
+    if not PRESETS_DIR.exists():
+        return []
+    return [p.name for p in sorted(PRESETS_DIR.glob("*.json")) if _unwrap_disexport_preset(p)]
+
+
 @app.get("/api/presets")
 async def list_presets() -> dict[str, Any]:
+    await asyncio.to_thread(_unwrap_disexport_presets)
     text = await _engine_presets_text()
     return _presets_response(text)
 

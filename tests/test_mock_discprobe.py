@@ -384,8 +384,12 @@ def test_calibration_wizard_dvd_end_to_end(app_rig):
     status = run_flow(flow)
     assert len(status["geo_runs"]) == 1 and len(status["timing_runs"]) == 1 and status["random_iso_exists"]
     exported = json.loads((server.PRESETS_DIR / "My-DVD-R.json").read_text())
-    assert exported["preset"]["totalSectors"] == DVD_SECTORS
+    # disexport writes {"preset": ...}; the app installs it as a schema-4 DVD preset the engine lists.
+    assert [p["id"] for p in exported["dvdPresets"]] == ["My-DVD-R"]
+    assert exported["dvdPresets"][0]["totalSectors"] == DVD_SECTORS
+    assert json.loads((server.CALIB_DIR / "My-DVD-R.disexport.json").read_text())["preset"]["totalSectors"] == DVD_SECTORS
     assert server._load_batch().get("calibrated") is True
+    assert server._load_batch().get("calibrated_preset") == "My-DVD-R"
 
 
 def test_calibration_dvd_export_with_the_polyfit_step(app_rig):

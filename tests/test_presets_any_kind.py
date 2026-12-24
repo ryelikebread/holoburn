@@ -214,3 +214,54 @@ def test_dvd_and_cd_discs_map_to_the_dvd_list(client):
     for media in ("DVD-RW", "DVD+R", "CD-R"):
         g = bluray.analyze_drive_media(no_disc=False, is_blank=True, media_type=media, mid=None, free_sectors=None)
         assert client.server._snap_media_kind({"guardrail": g}) == "dvd"
+
+
+# ── disc-probe `disexport` output ({"preset": {...}}) is installed as a schema-4 DVD preset ──
+
+
+def _disexport_doc(name="DVD-R (drive-timing calibration)"):
+    return {
+        "preset": {"id": "discprobe-dvd-r", "displayName": name, "totalSectors": 2295104, "innerRadiusMm": 24.173845867,
+                   "outerRadiusMm": 58.099940344, "channelBitLengthNm": 133.3, "pitchLinear": 4.915e-08,
+                   "pitchQuadratic": -1.091e-07, "pitchCubic": 7.513e-08},
+        "fit": {"fit_range_mm": [25.8, 54.4]},
+        "source": {"geo": "results/geo/summary.json"},
+    }
+
+
+def test_disexport_preset_file_is_rewritten_and_listed(client, tmp_path, monkeypatch):
+    import server
+
+    monkeypatch.setattr(server, "CALIB_DIR", tmp_path / "calib")
+    path = server.PRESETS_DIR / "TDK.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(_disexport_doc()), encoding="utf-8")
+    data = client.get("/api/presets").json()
+    assert not any(p.get("file") == "TDK.json" for p in data["problems"])
+    doc = json.loads(path.read_text())
+    assert doc["schemaVersion"] == 4 and [p["id"] for p in doc["dvdPresets"]] == ["TDK"]
+    assert doc["dvdPresets"][0]["displayName"] == "TDK (measured)"
+    assert doc["dvdPresets"][0]["innerRadiusMm"] == pytest.approx(24.173845867)
+    kept = json.loads((server.CALIB_DIR / "TDK.disexport.json").read_text())
+    assert kept["preset"]["id"] == "discprobe-dvd-r"  # the original is kept unchanged
+    # Idempotent: a second listing leaves the rewritten file as it is.
+    before = path.read_text()
+    client.get("/api/presets")
+    assert path.read_text() == before
+    path.unlink()
+
+
+def test_unwrap_leaves_other_files_alone(tmp_path, monkeypatch):
+    import server
+
+    monkeypatch.setattr(server, "CALIB_DIR", tmp_path / "calib")
+    schema4 = tmp_path / "ok.json"
+    schema4.write_text(json.dumps({"schemaVersion": 4, "dvdPresets": [{"id": "ok"}]}))
+    bd = tmp_path / "bd.json"
+    bd.write_text(json.dumps({"preset": {"id": "x", "channelBitLengthNm": 74.5}}))
+    junk = tmp_path / "junk.json"
+    junk.write_text("not json")
+    for p in (schema4, bd, junk):
+        before = p.read_text()
+        assert server._unwrap_disexport_preset(p) is False
+        assert p.read_text() == before
